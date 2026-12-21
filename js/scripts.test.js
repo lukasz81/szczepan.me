@@ -283,6 +283,186 @@ describe('InitScripts Class ', () => {
             InitScript.modifyTooltipOnClick();
             expect(document.getElementById('tooltip-text').innerText).toBe(before);
         });
+
+        it('should switch tooltip to email once heart was clicked', () => {
+            const InitScript = new InitScripts(new GradientGenerator());
+            InitScript.isAlreadyClicked = true;
+            InitScript.modifyTooltipOnClick();
+            expect(document.getElementById('tooltip-text').innerText).toBe('Email me !');
+            expect(document.getElementsByClassName('line-up')[0].getAttribute('d')).toBe(
+                InitScripts.getRelevantCoordinates('email').lineUp
+            );
+        });
+    });
+
+    describe('checks addBrowserSupportClasses for touch and Safari', () => {
+
+        const setUserAgent = (userAgent) => {
+            Object.defineProperty(navigator, 'userAgent', { value: userAgent, configurable: true });
+        };
+
+        beforeEach(() => {
+            global['CSS'] = { supports: () => false };
+            document.documentElement.classList.remove('css-variables', 'touch-device');
+        });
+
+        afterEach(() => {
+            delete navigator.userAgent;
+        });
+
+        it('should add cssClassName "touch-device" on touch devices', () => {
+            const InitScript = new InitScripts(new GradientGenerator());
+            InitScript.isTouchDevice = true;
+            InitScript.addBrowserSupportClasses();
+            expect($('html').hasClass('touch-device')).toBe(true);
+        });
+
+        it('should treat Safari as supporting css variables', () => {
+            setUserAgent('Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15');
+            const Gradient = new GradientGenerator();
+            const InitScript = new InitScripts(Gradient);
+            InitScript.addBrowserSupportClasses();
+            expect($('html').hasClass('css-variables')).toBe(true);
+            expect(Gradient.supportsCssVars).toBe(true);
+        });
+
+        it('should not treat Chrome as Safari', () => {
+            setUserAgent('Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36');
+            const Gradient = new GradientGenerator();
+            const InitScript = new InitScripts(Gradient);
+            InitScript.addBrowserSupportClasses();
+            expect(Gradient.supportsCssVars).toBe(false);
+        });
+    });
+
+    describe('checks static navigateUsingAnchor method', () => {
+
+        const anchorWith = (attrs) => ({ getAttribute: (name) => attrs[name] || null });
+
+        afterEach(() => {
+            jest.restoreAllMocks();
+        });
+
+        // the window scripts.js sees, not the standalone JSDOM window declared at the top of this file
+        const pageWindow = global.window;
+
+        it('should do nothing for an anchor without href', () => {
+            const open = jest.spyOn(pageWindow, 'open').mockImplementation(() => {});
+            InitScripts.navigateUsingAnchor(anchorWith({ target: '_blank' }));
+            expect(open).not.toHaveBeenCalled();
+        });
+
+        it('should open "_blank" links in a new tab without opener', () => {
+            const open = jest.spyOn(pageWindow, 'open').mockImplementation(() => {});
+            InitScripts.navigateUsingAnchor(anchorWith({ href: 'https://github.com/lukasz81', target: '_blank' }));
+            expect(open).toHaveBeenCalledWith('https://github.com/lukasz81', '_blank', 'noopener,noreferrer');
+        });
+
+        it('should navigate in the same tab for other links', () => {
+            const open = jest.spyOn(pageWindow, 'open').mockImplementation(() => {});
+            const assign = jest.spyOn(pageWindow.location, 'assign').mockImplementation(() => {});
+            InitScripts.navigateUsingAnchor(anchorWith({ href: 'mailto:hello@szczepan.me' }));
+            expect(assign).toHaveBeenCalledWith('mailto:hello@szczepan.me');
+            expect(open).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('checks bindMobileNavLinkBehavior method', () => {
+
+        let InitScript;
+        let navigated;
+        const tooltipText = () => document.getElementById('tooltip-text').textContent.trim();
+        const link = (name) => document.querySelector(`nav.navigation figure.${name}`).parentElement;
+
+        // returns whether the site's handler blocked the browser's default navigation
+        const tap = (element) => {
+            const win = element.ownerDocument.defaultView;
+            const event = new win.MouseEvent('click', { bubbles: true, cancelable: true });
+            let preventedBySite = false;
+            const stopNavigation = (e) => {
+                preventedBySite = e.defaultPrevented;
+                e.preventDefault();
+            };
+            element.ownerDocument.addEventListener('click', stopNavigation);
+            element.dispatchEvent(event);
+            element.ownerDocument.removeEventListener('click', stopNavigation);
+            return preventedBySite;
+        };
+
+        const touchStart = (element) => {
+            const win = element.ownerDocument.defaultView;
+            element.dispatchEvent(new win.Event('touchstart', { bubbles: true }));
+        };
+
+        beforeEach(() => {
+            navigated = jest.spyOn(InitScripts, 'navigateUsingAnchor').mockImplementation(() => {});
+            InitScript = new InitScripts(new GradientGenerator());
+            InitScript.isTouchDevice = true;
+            InitScript.bindMobileNavLinkBehavior();
+        });
+
+        afterEach(() => {
+            jest.restoreAllMocks();
+        });
+
+        it('should show the tooltip instead of navigating on first tap', () => {
+            expect(tap(link('github'))).toBe(true);
+            expect(tooltipText()).toBe('Follow me on Github !');
+            expect(InitScript._mobileNavPendingAnchor).toBe(link('github'));
+        });
+
+        it('should let the second tap on the same link navigate', () => {
+            tap(link('github'));
+            expect(tap(link('github'))).toBe(false);
+            expect(InitScript._mobileNavPendingAnchor).toBe(null);
+        });
+
+        it('should switch the pending link when tapping a different one', () => {
+            tap(link('github'));
+            expect(tap(link('behance'))).toBe(true);
+            expect(tooltipText()).toBe('Follow me on Behance !');
+            expect(InitScript._mobileNavPendingAnchor).toBe(link('behance'));
+        });
+
+        it('should navigate to the pending link when the tooltip is tapped', () => {
+            tap(link('email'));
+            expect(tap(document.getElementById('tooltip-text'))).toBe(true);
+            expect(navigated).toHaveBeenCalledWith(link('email'));
+            expect(InitScript._mobileNavPendingAnchor).toBe(null);
+        });
+
+        it('should ignore tooltip taps when no link is pending', () => {
+            expect(tap(document.getElementById('tooltip-text'))).toBe(false);
+            expect(navigated).not.toHaveBeenCalled();
+        });
+
+        it('should reset the tooltip when touching outside the navigation', () => {
+            tap(link('github'));
+            touchStart(document.querySelector('.hello'));
+            expect(InitScript._mobileNavPendingAnchor).toBe(null);
+            expect(document.getElementById('tooltip-text').innerText).toBe('Tap to change the mood !');
+        });
+
+        it('should keep the pending link when touching inside the navigation or tooltip', () => {
+            tap(link('github'));
+            touchStart(link('behance'));
+            touchStart(document.getElementById('tooltip-text'));
+            expect(InitScript._mobileNavPendingAnchor).toBe(link('github'));
+        });
+
+        it('should be bound by toggleTooltipClassNamesOnHover on touch devices', () => {
+            const bind = jest.spyOn(InitScript, 'bindMobileNavLinkBehavior').mockImplementation(() => {});
+            InitScript.toggleTooltipClassNamesOnHover();
+            expect(bind).toHaveBeenCalled();
+        });
+
+        it('should bail out when there is no tooltip container', () => {
+            document.querySelector('.tooltip-container').remove();
+            const Fresh = new InitScripts(new GradientGenerator());
+            Fresh._mobileNavPendingAnchor = 'untouched';
+            Fresh.bindMobileNavLinkBehavior();
+            expect(Fresh._mobileNavPendingAnchor).toBe('untouched');
+        });
     });
 
 });
