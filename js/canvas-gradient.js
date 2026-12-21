@@ -1,17 +1,23 @@
 let n = 0;
+let alpha;
+let gammaX;
+let betaY;
+let gyroEvents = null;
+let isOrientationBound = false;
+
+function handleOrientation(event) {
+    gyroEvents = navigator.userAgentData.mobile;
+    alpha = event.alpha;
+    betaY = event.beta;
+    gammaX = event.gamma;
+}
 
 function applyGradientToCanvas (stopOne,stopTwo, isLast) {
-    let alpha;
     let text;
-    let gammaX = view.size.width / 2;
-    let betaY = view.size.height / 2;
     let mousePos = {
         x: view.size.width / 2,
         y: view.size.height / 2
     };
-    let gyroEvents = null;
-    const blobExists = !!project.activeLayer.children[0];
-    if (blobExists && n < 2) project.activeLayer.removeChildren();
     const stopOneAlpha = addCharToString(stopOne);
     const stopTwoAlpha = addCharToString(stopTwo);
     const center = view.center;
@@ -21,17 +27,16 @@ function applyGradientToCanvas (stopOne,stopTwo, isLast) {
         return Math.floor(Math.random() * (max - min)) + min; //The maximum is exclusive and the minimum is inclusive
     };
     const radius = view.size.width <= 375 ? (view.size.width - 150) : 250;
-    createBlob(radius, points());
-    const blob = project.activeLayer.children[0];
-    window.addEventListener("deviceorientation", handleOrientation, {passive: true});
-    isLast ? n=0 : ++n;
-
-    function handleOrientation(event) {
-        gyroEvents = navigator.userAgentData.mobile;
-        alpha = event.alpha;
-        betaY = event.beta;
-        gammaX = event.gamma;
+    if (n === 0 || !project.activeLayer.children[0]) {
+        project.activeLayer.removeChildren();
+        createBlob(radius, points());
     }
+    const blob = project.activeLayer.children[0];
+    if (!isOrientationBound) {
+        window.addEventListener("deviceorientation", handleOrientation, {passive: true});
+        isOrientationBound = true;
+    }
+    isLast ? n=0 : ++n;
 
     if (gyroEvents && text === 'undefined') {
         let text = new PointText(10, 10);
@@ -106,3 +111,5 @@ function addCharToString (string) {
     let alpha = ' , 1';
     return str.padEnd(str.length + alpha.length,alpha) + ')';
 }
+
+export { applyGradientToCanvas, addCharToString };
